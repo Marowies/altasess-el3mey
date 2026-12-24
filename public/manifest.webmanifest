@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "برنامج التأسيس العلمي",
+  "short_name": "التأسيس",
+  "description": "دروسك اليومية واختباراتك وأسئلتك في مكان واحد.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07233b",
+  "theme_color": "#07233b",
+  "categories": ["education"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "دروس اليوم", "url": "/app", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "الاختبارات", "url": "/app/exams", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "أسئلتي", "url": "/app/questions?tab=mine", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "_comment": "حسابات تجريبية محلية فقط. غيّرها قبل أي نشر.",
+  "admin":   { "first": "مدير", "last": "المنصة", "email": "admin@taasees.test", "password": "Admin-demo-2026" },
+  "student": { "first": "طالب", "last": "تجريبي", "email": "student@taasees.test", "password": "Student-demo-2026" }
+}
