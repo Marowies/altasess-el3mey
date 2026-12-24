@@ -22,7 +22,7 @@ const login = async (who) => { const c = client(); assert.equal((await c('POST',
 const reg = (x = {}) => ({ first: 'سارة', last: 'اختبار', email: `u${Math.random()}@x.test`, phone: '+201000000000', country: 'مصر', nationality: 'مصر', education: 'جامعي', division: 'women', password: 'long-enough-1', terms: 'on', ...x });
 
 before(async () => {
-  srv = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT, DATA_DIR: dir } });
+  srv = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT, DATA_DIR: dir }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 60; i++) { try { await fetch(base); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('السيرفر لم يبدأ');
 });

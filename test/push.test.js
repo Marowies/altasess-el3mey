@@ -40,7 +40,7 @@ const login = async (who) => { const c = client(); assert.equal((await c('POST',
 
 before(async () => {
   mock = http.createServer((q, r) => { const p = []; q.on('data', (c) => p.push(c)); q.on('end', () => { got.push({ path: q.url, headers: q.headers, body: Buffer.concat(p) }); r.writeHead(q.url.startsWith('/gone') ? 410 : q.url.startsWith('/busy') ? 503 : 201).end(); }); }).listen(PUSH, '127.0.0.1');
-  srv = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT, DATA_DIR: dir, PUSH_TEST_ORIGIN: origin } });
+  srv = spawn(process.execPath, ['server/index.js'], { cwd: root, env: { ...process.env, PORT, DATA_DIR: dir, PUSH_TEST_ORIGIN: origin }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; ; i++) { try { await fetch(`http://127.0.0.1:${PORT}`); break; } catch (e) { if (i > 100) throw e; await sleep(100); } }
   db = new DatabaseSync(join(dir, 'taasees.db'));
 });
@@ -103,4 +103,20 @@ test('جلسة الطالب النشط تتجدد', async () => {
   const s = await login('student'); db.exec(`UPDATE sessions SET expires=${Date.now() + 5 * 864e5}`);
   await s('GET', '/me');
   assert.ok(db.prepare('SELECT MAX(expires) m FROM sessions').get().m > Date.now() + 29 * 864e5);
+});
+test('الإدارة تُنبَّه بما ينتظر ردها، بلا اسم الطالب', async () => {
+  const s = await login('student'), a = await login('admin'), d = device('boss');
+  await a('POST', '/push/subscribe', { subscription: d.sub });
+  const id = (await s('GET', '/dashboard')).data.missed[0].id, name = cfg.student.first;
+  assert.equal((await s('POST', `/lessons/${id}/questions`, { text: 'سؤال مجهول للاختبار', anon: true })).status, 200);
+  await s('POST', '/tickets', { kind: 'general', text: 'رسالة للاختبار' });
+  await s('POST', '/me/division', { division: 'women', reason: 'سبب للاختبار' });
+  await until(() => d.inbox().length === 3);
+  assert.deepEqual(d.inbox().map((x) => x.url).sort(), ['/admin/inbox', '/admin/inbox?tab=tickets', '/admin/inbox?tab=tickets']);
+  assert.ok(!JSON.stringify(d.inbox()).includes(name));
+  // رسالة المدير نفسه لا تنبّه أحدًا
+  await a('POST', '/tickets', { kind: 'general', text: 'رسالة من المدير' });
+  await a('POST', '/admin/announce', { title: 'علامة' });
+  await until(() => d.inbox().some((x) => x.title === 'علامة'));
+  assert.equal(d.inbox().length, 4);
 });

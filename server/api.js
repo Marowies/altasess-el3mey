@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA, all, get, run, tx, hashPw, checkPw, nextStudentNo, addQuiz, day } from './db.js';
-import { enqueue, notify, prefsOf, pushKey, unreadOf } from './push.js';
+import { enqueue, notify, notifyAdmins, prefsOf, pushKey, unreadOf } from './push.js';
 import { validSub } from './webpush.js';
 
 /* ---------- التحقق من المدخلات ---------- */
@@ -31,7 +31,7 @@ const PROFILE = ['id', 'first', 'last', 'email', 'phone', 'country', 'nationalit
 const me = (u) => Object.fromEntries(PROFILE.map((k) => [k, u[k]]));
 
 const hits = new Map();
-function limit(key, max, ms = 9e5) {
+export function limit(key, max, ms = 9e5) {
   const now = Date.now();
   const list = (hits.get(key) || []).filter((t) => now - t < ms);
   if (list.length >= max) fail(429, 'محاولات كثيرة. انتظر ربع ساعة ثم حاول مجددًا.');
@@ -336,6 +336,7 @@ export const routes = [
     const f = randomBytes(16).toString('hex');
     writeFileSync(join(DATA, 'uploads', f), body);
     run('INSERT INTO recitations(user_id,lesson_id,file,mime) VALUES(?,?,?,?)', user.id, l.id, f, mime);
+    notifyAdmins(user, 'تسميع جديد ينتظر ملاحظاتك', `${l.course}: ${l.title}`, '/admin/inbox?tab=recitations');
     return {};
   }, { raw: true }],
   ['GET', '/api/recitations/:id/audio', S, ({ user, params, file }) => {
@@ -363,7 +364,11 @@ export const routes = [
   ['GET', '/api/questions/:id', S, ({ user, params }) => questionFor(user, params.id)],
   ['POST', '/api/lessons/:id/questions', S, (c) => {
     const l = lessonFor(c.user, c.params.id), text = str(c.body.text, 'السؤال', 5, 2000);
-    return saveWithFiles(c, 'question', 'q', null, () => Number(run('INSERT INTO questions(user_id,lesson_id,text,anon) VALUES(?,?,?,?)', c.user.id, l.id, text, c.body.anon ? 1 : 0).lastInsertRowid));
+    return saveWithFiles(c, 'question', 'q', null, () => {
+      const id = Number(run('INSERT INTO questions(user_id,lesson_id,text,anon) VALUES(?,?,?,?)', c.user.id, l.id, text, c.body.anon ? 1 : 0).lastInsertRowid);
+      notifyAdmins(c.user, `سؤال جديد: ${l.course}`, text, '/admin/inbox');
+      return id;
+    });
   }, { form: true }],
   ['PUT', '/api/questions/:id', S, (c) => {
     const q = get('SELECT id FROM questions WHERE id=? AND user_id=? AND answer IS NULL', c.params.id, c.user.id) || fail(400, 'لا يمكن تعديل سؤال تمت إجابته');
@@ -441,7 +446,11 @@ export const routes = [
     const kind = oneOf(body.kind, ['general', 'exam'], 'النوع');
     const quiz = kind === 'exam' ? quizFor(user, Number(body.quiz_id) || 0).id : null;
     const text = str(body.text, 'الرسالة', 5, 3000);
-    return saveWithFiles(c, 'ticket', 'q', null, () => Number(run('INSERT INTO tickets(user_id,kind,quiz_id,text) VALUES(?,?,?,?)', user.id, kind, quiz, text).lastInsertRowid));
+    return saveWithFiles(c, 'ticket', 'q', null, () => {
+      const id = Number(run('INSERT INTO tickets(user_id,kind,quiz_id,text) VALUES(?,?,?,?)', user.id, kind, quiz, text).lastInsertRowid);
+      notifyAdmins(user, kind === 'exam' ? 'شكوى على اختبار' : 'رسالة جديدة للإدارة', text, '/admin/inbox?tab=tickets');
+      return id;
+    });
   }, { form: true }],
   ['GET', '/api/notifications', S, ({ user }) => all(`SELECT n.id,n.title,n.body,n.link,n.created,(r.notif_id IS NOT NULL) read
     FROM notifs n LEFT JOIN notif_reads r ON r.notif_id=n.id AND r.user_id=?
@@ -509,6 +518,7 @@ export const routes = [
   ['POST', '/api/me/division', S, ({ user, body }) => {
     const to = oneOf(body.division, ['men', 'women'], 'الشعبة') === 'men' ? 'الرجال' : 'النساء';
     run("INSERT INTO tickets(user_id,kind,text) VALUES(?,'general',?)", user.id, `طلب تغيير الشعبة إلى: ${to}. السبب: ${str(body.reason, 'السبب', 3, 500)}`);
+    notifyAdmins(user, 'طلب تغيير شعبة', `إلى شعبة ${to}`, '/admin/inbox?tab=tickets');
     return {};
   }],
 

@@ -155,3 +155,4 @@ dialog { width: min(480px, calc(100% - 32px)); border: 1px solid var(--line); bo
   html, body { background: #fff !important; padding: 0 !important; margin: 0 !important; } .skip { display: none; } #app, main, .page { display: block !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
   .cert { height: 178mm; box-sizing: border-box; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; } .cert ~ .cert { break-before: page; }
 }
+.notice { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; } .notice .link, .foot .link { color: var(--gold); }

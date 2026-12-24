@@ -32,6 +32,12 @@ export function notify(uid, title, body, url, kind = 'replies') {
   enqueue(uid, kind, { title, body, url, id });
 }
 
+/** تنبيه الإدارة بما ينتظر ردها. بلا اسم الطالب، لأن الإشعار يظهر على شاشة القفل */
+export function notifyAdmins(from, title, text, url) {
+  if (from.role === 'admin') return;
+  for (const a of all("SELECT id FROM users WHERE role='admin'")) notify(a.id, title, clip(text, 140), url);
+}
+
 async function send(q) {
   const u = get('SELECT * FROM users WHERE id=?', q.user_id);
   let status = 0, wait = 0;

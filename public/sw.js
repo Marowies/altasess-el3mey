@@ -1,5 +1,5 @@
 /* عامل الخدمة: فتح التطبيق بدون إنترنت، واستقبال الإشعارات */
-const CACHE = 'shell-v2';
+const CACHE = 'shell-%VERSION%'; // السيرفر يضع رقم النسخة
 const SHELL = ['/', '/styles.css', '/icons/favicon-64.png', '/img/logo.png', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/badge-96.png',
   '/js/theme.js', '/js/core.js', '/js/main.js', '/js/public.js', '/js/student.js', '/js/admin.js', '/js/pwa.js'];
 

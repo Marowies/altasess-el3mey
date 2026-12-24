@@ -16,6 +16,11 @@
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
+  "screenshots": [
+    { "src": "/icons/screen-1.jpg", "sizes": "824x1600", "type": "image/jpeg", "form_factor": "narrow", "label": "دروس اليوم وما فاتك" },
+    { "src": "/icons/screen-2.jpg", "sizes": "824x1600", "type": "image/jpeg", "form_factor": "narrow", "label": "المقررات وتقدمك فيها" },
+    { "src": "/icons/screen-wide.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "صفحة الطالب" }
+  ],
   "shortcuts": [
     { "name": "دروس اليوم", "url": "/app", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "الاختبارات", "url": "/app/exams", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },

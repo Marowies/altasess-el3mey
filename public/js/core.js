@@ -7,11 +7,14 @@ export const html = (s, ...v) => new Raw(s.reduce((a, x, i) => a + part(v[i - 1]
 
 export const state = { user: null, unread: 0, registration_open: false, plan: [] };
 
+const VERSION = document.querySelector('meta[name=version]')?.content;
 export async function api(path, { method = 'GET', body, raw, type } = {}) {
   let r;
   try {
     r = await fetch('/api' + path, { method, body: raw || (body ? JSON.stringify(body) : undefined), headers: raw ? (type ? { 'Content-Type': type } : {}) : body ? { 'Content-Type': 'application/json' } : {} });
   } catch { throw Object.assign(new Error('تعذّر الاتصال. تأكد من الإنترنت وحاول مرة أخرى.'), { offline: true }); }
+  const v = r.headers.get('x-version');
+  if (v && v !== VERSION) dispatchEvent(new Event('newversion'));
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (r.status === 401 && state.user) { state.user = null; go('/login'); }

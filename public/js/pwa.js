@@ -56,30 +56,45 @@ forms.alerts = async (d) => { await put('/push/prefs', { ...d, tz: tz() }); toas
 /* التثبيت */
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; showInstall(); });
 addEventListener('appinstalled', () => { prompt = null; showInstall(); toast('ثُبّت التطبيق على جهازك'); });
-export const showInstall = () => document.querySelectorAll('[data-install]').forEach((b) => { b.hidden = !prompt; });
-actions.install = async () => { if (!prompt) return; const p = prompt; prompt = null; await p.prompt(); showInstall(); };
-const iosSteps = html`<ol class="iossteps"><li>اضغط زر المشاركة <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg> في Safari.</li><li>اختر "إضافة إلى الشاشة الرئيسية".</li><li>افتح التطبيق من الأيقونة الجديدة، ثم فعّل الإشعارات منه.</li></ol>`;
+export const canInstall = () => !installed() && (!!prompt || ios);
+export const showInstall = () => document.querySelectorAll('[data-install]').forEach((b) => { b.hidden = !canInstall(); });
+actions.install = async () => { if (!prompt) { if (ios) actions.iosHelp(); return; } const p = prompt; prompt = null; await p.prompt(); showInstall(); };
+const iosSteps = html`<ol class="iossteps"><li>اضغط زر المشاركة <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg> في Safari. لو فتحت الرابط من تليجرام أو فيسبوك، افتحه في Safari أولًا.</li><li>اختر "إضافة إلى الشاشة الرئيسية".</li><li>افتح التطبيق من الأيقونة الجديدة، ثم فعّل الإشعارات منه.</li></ol>`;
 actions.iosHelp = () => dialog(html`<form method="dialog"><h2>ثبّت التطبيق على الآيفون</h2><p>آبل تسمح بالإشعارات للتطبيق المثبّت فقط (iOS 16.4 أو أحدث).</p>${iosSteps}<button class="btn">فهمت</button></form>`);
 
 export async function pushCard() {
   const s = await status();
   if (!['off', 'install'].includes(s) || Date.now() - Number(localStorage.getItem(later)) < 14 * 864e5) return '';
-  return html`<section class="card pushcard">${icon('bell')}<div class="grow"><h2>لا يفوتك درس</h2><p>تذكير بدرس اليوم ومواعيد الاختبارات، وتنبيه حين يرد عليك المدرس.</p></div><div class="row">${s === 'off' ? html`<button class="btn" data-act="pushOn">فعّل الإشعارات</button>` : html`<button class="btn" data-act="iosHelp">ثبّت التطبيق</button>`}<button class="link" data-act="pushLater">ليس الآن</button></div></section>`;
+  return html`<section class="card pushcard">${icon('bell')}<div class="grow">${state.user.role === 'admin' ? html`<h2>اعرف فور وصول سؤال</h2><p>تنبيه بأسئلة الطلاب ورسائلهم وتسميعاتهم التي تنتظر ردك.</p>` : html`<h2>لا يفوتك درس</h2><p>تذكير بدرس اليوم ومواعيد الاختبارات، وتنبيه حين يرد عليك المدرس.</p>`}</div><div class="row">${s === 'off' ? html`<button class="btn" data-act="pushOn">فعّل الإشعارات</button>` : html`<button class="btn" data-act="iosHelp">ثبّت التطبيق</button>`}<button class="link" data-act="pushLater">ليس الآن</button></div></section>`;
 }
 const hourName = (h) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', hour12: true }).format(new Date(2026, 0, 1, h));
 export async function alertsTab() {
-  const [s, d] = await Promise.all([status(), api('/push')]), p = d.prefs, others = d.devices - (s === 'on' ? 1 : 0);
+  const [s, d] = await Promise.all([status(), api('/push')]), p = d.prefs, others = d.devices - (s === 'on' ? 1 : 0), admin = state.user.role === 'admin';
   const device = {
     on: html`<p><span class="tag ok">مفعّلة على هذا الجهاز</span></p><div class="row"><button class="btn ghost" data-act="pushTest">جرّب إشعارًا</button><button class="link bad" data-act="pushOff">أوقفها على هذا الجهاز</button></div>`,
     off: html`<p>الإشعارات متوقفة على هذا الجهاز.</p><button class="btn" data-act="pushOn">فعّل الإشعارات</button>`,
     denied: html`<p>المتصفح يحظر إشعارات الموقع. اضغط على الأيقونة بجانب العنوان، ثم الأذونات أو إعدادات الموقع، واسمح بالإشعارات، وأعد فتح الصفحة. لو التطبيق مثبّت فالإذن من إعدادات الجهاز.</p>`,
     install: html`<p>على الآيفون والآيباد ثبّت التطبيق أولًا (iOS 16.4 أو أحدث):</p>${iosSteps}`,
-    none: html`<p>هذا المتصفح لا يدعم الإشعارات. جرّب أحدث إصدار من Chrome أو Edge أو Firefox أو Safari.</p>`,
+    none: html`<p>هذا المتصفح لا يدعم الإشعارات. لو فتحت الرابط من داخل تليجرام أو فيسبوك، افتحه في متصفح الجهاز. أو جرّب أحدث إصدار من Chrome أو Edge أو Firefox أو Safari.</p>`,
   }[s];
   return html`<div class="two"><section class="card"><h2>هذا الجهاز</h2>${device}${others > 0 ? html`<p><small>مفعّلة أيضًا على أجهزة أخرى: ${others}</small></p>` : ''}<p class="installrow"><button class="btn ghost" data-act="install" data-install hidden>ثبّت التطبيق على الجهاز</button></p></section>
-    <form class="card" data-form="alerts"><h2>ما الذي يصلك؟</h2>${check('تذكير بدرس اليوم إن لم أكمله', 'daily', p.daily)}${check('مواعيد الاختبارات', 'exams', p.exams)}${check('ردود المدرسين والإدارة', 'replies', p.replies)}${check('إعلانات البرنامج', 'news', p.news)}
-      ${field('ساعة التذكير اليومي', 'hour', { options: Array.from({ length: 19 }, (_, i) => [i + 5, hourName(i + 5)]), value: p.hour, hint: 'بتوقيت جهازك. الردود والإعلانات تصل فور صدورها.' })}${error}<button class="btn">احفظ</button></form></div>`;
+    <form class="card" data-form="alerts"><h2>ما الذي يصلك؟</h2>${admin ? html`${['daily', 'exams'].map((k) => (p[k] ? html`<input type="hidden" name="${k}" value="on">` : ''))}<input type="hidden" name="hour" value="${p.hour}">` : html`${check('تذكير بدرس اليوم إن لم أكمله', 'daily', p.daily)}${check('مواعيد الاختبارات', 'exams', p.exams)}`}${check(admin ? 'أسئلة الطلاب ورسائلهم وتسميعاتهم' : 'ردود المدرسين والإدارة', 'replies', p.replies)}${check('إعلانات البرنامج', 'news', p.news)}
+      ${admin ? '' : field('ساعة التذكير اليومي', 'hour', { options: Array.from({ length: 19 }, (_, i) => [i + 5, hourName(i + 5)]), value: p.hour, hint: 'بتوقيت جهازك. الردود والإعلانات تصل فور صدورها.' })}${error}<button class="btn">احفظ</button></form></div>`;
 }
+
+/* شريط ثابت: انقطاع الإنترنت، ونسخة أحدث من التطبيق */
+function notice(id, content) {
+  document.getElementById(id)?.remove();
+  if (!content) return;
+  const t = document.createElement('div');
+  t.id = id; t.className = 'toast notice'; t.innerHTML = String(content);
+  document.getElementById('toasts').prepend(t);
+}
+addEventListener('offline', () => notice('net', html`لا يوجد اتصال بالإنترنت`));
+addEventListener('online', () => { notice('net'); dispatchEvent(new Event('unread')); });
+// لا نقاطع اختبارًا جاريًا، ولا نعيد التحميل من أنفسنا حتى لا يضيع ما يكتبه الطالب
+addEventListener('newversion', () => { if (!document.getElementById('fresh') && !location.pathname.startsWith('/app/attempts/')) notice('fresh', html`نسخة أحدث من التطبيق جاهزة <button class="link" data-act="freshen">حدّث الآن</button>`); });
+actions.freshen = () => location.reload();
 
 /* رسائل عامل الخدمة */
 navigator.serviceWorker?.addEventListener('message', async ({ data }) => {

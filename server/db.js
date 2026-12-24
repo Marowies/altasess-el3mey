@@ -8,6 +8,11 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DATA = process.env.DATA_DIR || join(ROOT, 'data');
 mkdirSync(join(DATA, 'uploads'), { recursive: true });
 
+const local = ['127.0.0.1', '::1', 'localhost'];
+export const HOST = process.env.HOST || '127.0.0.1';
+export const HTTPS = !!process.env.SECURE_COOKIE || !!process.env.BASE_URL?.startsWith('https://');
+const exposed = HTTPS || !local.includes(HOST);
+
 export const db = new DatabaseSync(join(DATA, 'taasees.db'));
 db.exec(`
 PRAGMA journal_mode = WAL;
@@ -125,12 +130,15 @@ export const day = (offset = 0) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+const cfg = JSON.parse(readFileSync(join(ROOT, 'seed.config.json'), 'utf8'));
 function seed() {
-  const cfg = JSON.parse(readFileSync(join(ROOT, 'seed.config.json'), 'utf8'));
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
+  if (exposed && (!email || !password || password.length < 12)) throw new Error('قبل التشغيل على الإنترنت حدّد ADMIN_EMAIL و ADMIN_PASSWORD (12 حرفًا على الأقل)');
+  const admin = { ...cfg.admin, ...(email && { email: email.trim().toLowerCase() }), ...(password && { password }) };
   const user = (u, role, no) => Number(run('INSERT INTO users(first,last,email,role,student_no,pw,country,nationality,education) VALUES(?,?,?,?,?,?,?,?,?)',
     u.first, u.last, u.email, role, no, hashPw(u.password), 'مصر', 'مصر', 'جامعي').lastInsertRowid);
-  user(cfg.admin, 'admin', null);
-  const stu = user(cfg.student, 'student', 'T1001');
+  user(admin, 'admin', null);
+  const stu = user(exposed ? { ...cfg.student, password: randomBytes(18).toString('hex') } : cfg.student, 'student', 'T1001');
   const peer = user({ first: 'زميل', last: 'تجريبي', email: 'peer@taasees.test', password: randomBytes(18).toString('hex') }, 'student', 'T1002');
 
   for (const [k, v] of Object.entries({ registration_open: '1', admin_channel: 'https://t.me/alt2sees', group_channel: 'https://t.me/alt2sees' }))
@@ -196,3 +204,8 @@ function seed() {
   run('INSERT INTO notifs(user_id,title,body,link) VALUES(NULL,?,?,?)', 'فُتح الاختبار الشهري الأول', 'اختبار علوم القرآن متاح الآن.', '/app/exams');
 }
 if (!get("SELECT 1 x FROM users LIMIT 1")) seed();
+// كلمات المرور التجريبية منشورة مع الكود، فلا نفتح بها موقعًا على الإنترنت
+if (exposed) for (const u of [cfg.admin, cfg.student]) {
+  const row = get('SELECT pw FROM users WHERE email=?', u.email);
+  if (row && checkPw(u.password, row.pw)) throw new Error(`الحساب ${u.email} ما زال بكلمة المرور التجريبية. غيّرها قبل التشغيل على الإنترنت.`);
+}

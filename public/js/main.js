@@ -1,6 +1,6 @@
 import { html, state, api, setLayout, render, actions, icon, logo } from './core.js';
 import { refresh } from './public.js';
-import { sync } from './pwa.js';
+import { sync, canInstall } from './pwa.js';
 import './student.js';
 import './admin.js';
 
@@ -18,7 +18,7 @@ setLayout((body, path, v) => {
   return html`<a class="skip" href="#main">تجاوز إلى المحتوى</a>
   <header class="top"><div class="wrap">
     <a class="brand" href="${inApp ? '/app' : '/'}">${logo}<span>برنامج التأسيس العلمي</span></a>
-    <nav id="nav" aria-label="القائمة الرئيسية">${nav.map(([h, t]) => html`<a href="${h}" ${on(h) ? html`aria-current="page"` : ''}>${t}</a>`)}${inApp ? html`<a class="only-m" href="/app/profile">حسابي</a><a class="only-m" href="/app/contact">تواصل معنا</a><button class="only-m" data-act="logout">تسجيل الخروج</button>` : u ? html`<a class="only-m" href="/app">صفحتي</a>` : html`<a class="only-m" href="/login">تسجيل الدخول</a>`}<button class="only-m" data-act="theme">الوضع الليلي</button></nav>
+    <nav id="nav" aria-label="القائمة الرئيسية">${nav.map(([h, t]) => html`<a href="${h}" ${on(h) ? html`aria-current="page"` : ''}>${t}</a>`)}${inApp ? html`<a class="only-m" href="/app/profile">حسابي</a><a class="only-m" href="/app/contact">تواصل معنا</a><button class="only-m" data-act="logout">تسجيل الخروج</button>` : u ? html`<a class="only-m" href="/app">صفحتي</a>` : html`<a class="only-m" href="/login">تسجيل الدخول</a>`}<button class="only-m" data-act="install" data-install ${canInstall() ? '' : 'hidden'}>ثبّت التطبيق</button><button class="only-m" data-act="theme">الوضع الليلي</button></nav>
     <div class="tools"><button class="icon-btn" data-act="theme" aria-label="تبديل الوضع الليلي">${icon('moon')}</button>
       ${inApp ? html`<a class="icon-btn" href="/app/search" aria-label="بحث">${icon('search')}</a><a class="icon-btn" href="/app/notifications" data-bell aria-label="${bellName()}">${bell()}</a>
         <details class="menu"><summary>${u.first}</summary><div><a href="/app/profile">حسابي</a><a href="/app/profile?tab=certs">الشهادات</a><a href="/app/contact">تواصل معنا</a><button data-act="logout">تسجيل الخروج</button></div></details>`
@@ -28,7 +28,7 @@ setLayout((body, path, v) => {
   ${inApp && !path.startsWith('/app/attempts/') ? html`<nav class="tabbar" aria-label="التنقل السريع">${TABS.map(([h, t, i]) => html`<a href="${h}" ${on(h) ? html`aria-current="page"` : ''}>${icon(i)}<span>${t}</span></a>`)}</nav>` : ''}
   <main id="main" tabindex="-1" class="${v.wide ? '' : 'wrap page'}">${body}</main>
   <footer class="foot"><div class="wrap"><div class="brand">${logo}<span>برنامج التأسيس العلمي</span></div>
-    <nav aria-label="روابط مهمة"><a href="/study">خطة الدراسة</a><a href="/regulations">لائحة الدراسة</a><a href="/donation">ادعم طالب علم</a><a href="/privacy">سياسة الخصوصية</a><a href="/terms">شروط الخدمة</a></nav>
+    <nav aria-label="روابط مهمة"><a href="/study">خطة الدراسة</a><a href="/regulations">لائحة الدراسة</a><a href="/donation">ادعم طالب علم</a><a href="/privacy">سياسة الخصوصية</a><a href="/terms">شروط الخدمة</a><button class="link" data-act="install" data-install ${canInstall() ? '' : 'hidden'}>ثبّت التطبيق</button></nav>
     <nav aria-label="تواصل معنا">${SOCIAL.map(([t, h]) => html`<a href="${h}" target="_blank" rel="noopener">${t}</a>`)}</nav></div>
     <p class="wrap demo">نسخة تجريبية محلية للدراسة والتطوير، وليست الموقع الرسمي. الموقع الرسمي: <a href="https://alt2sees.com/" target="_blank" rel="noopener"><bdi>alt2sees.com</bdi></a></p></footer>`;
 });

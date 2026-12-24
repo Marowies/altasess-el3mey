@@ -1,5 +1,6 @@
 /* لوحة الإدارة */
 import { html, page, forms, actions, api, post, put, del, render, toast, ask, fmt, TERMS, field, check, error, tabs, empty, attachments, picker, sendForm } from './core.js';
+import { pushCard } from './pwa.js';
 
 const A = 'admin';
 const NAV = [['/admin', 'نظرة عامة'], ['/admin/content', 'المقررات والدروس'], ['/admin/quizzes', 'اختبار جديد'], ['/admin/inbox', 'الرسائل والأسئلة'], ['/admin/students', 'الطلاب']];
@@ -7,8 +8,8 @@ const shell = (path, title, body) => ({ title, body: html`<h1>لوحة الإد�
 const courseOpts = (cs) => cs.map((c) => [c.id, `${c.title} (${TERMS[c.term]})`]);
 
 page('/admin', async () => {
-  const d = await api('/admin/overview');
-  return shell('/admin', 'الإدارة', html`<dl class="stats">${[['الطلاب', d.students, '/admin/students'], ['الدروس', d.lessons, '/admin/content'], ['أسئلة تنتظر إجابة', d.waiting_q, '/admin/inbox'], ['رسائل تنتظر ردًا', d.waiting_t, '/admin/inbox?tab=tickets'], ['تسميعات جديدة', d.waiting_r, '/admin/inbox?tab=recitations']].map(([t, n, h]) => html`<a class="card" href="${h}"><dt>${t}</dt><dd class="num">${n}</dd></a>`)}</dl>
+  const d = await api('/admin/overview'), card = await pushCard();
+  return shell('/admin', 'الإدارة', html`${card}<dl class="stats">${[['الطلاب', d.students, '/admin/students'], ['الدروس', d.lessons, '/admin/content'], ['أسئلة تنتظر إجابة', d.waiting_q, '/admin/inbox'], ['رسائل تنتظر ردًا', d.waiting_t, '/admin/inbox?tab=tickets'], ['تسميعات جديدة', d.waiting_r, '/admin/inbox?tab=recitations']].map(([t, n, h]) => html`<a class="card" href="${h}"><dt>${t}</dt><dd class="num">${n}</dd></a>`)}</dl>
     <div class="two"><form class="card" data-form="settings"><h2>الإعدادات</h2>${check('التسجيل مفتوح للطلاب الجدد', 'registration_open', d.settings.registration_open === '1')}${field('رابط القناة الإدارية', 'admin_channel', { value: d.settings.admin_channel, optional: true, ltr: true })}${field('رابط المجموعة التفاعلية', 'group_channel', { value: d.settings.group_channel, optional: true, ltr: true })}${error}<button class="btn">حفظ الإعدادات</button></form>
     <form class="card" data-form="announce"><h2>إعلان لكل الطلاب</h2><p><small>يظهر داخل المنصة للكل، ويصل كإشعار لمن فعّل الإشعارات (${d.devices} حتى الآن).</small></p>${field('العنوان', 'title')}${field('النص', 'body', { area: true, optional: true, rows: 3 })}${error}<button class="btn">انشر الإعلان</button></form></div>
     ${d.pledges.length ? html`<section class="card scroll"><h2>طلبات الدعم</h2><table><thead><tr><th>الاسم</th><th>البريد</th><th>عدد الطلاب</th><th>هدية إلى</th></tr></thead><tbody>${d.pledges.map((p) => html`<tr><td>${p.name}</td><td><bdi>${p.email}</bdi></td><td>${p.students}</td><td><bdi>${p.gift_to}</bdi></td></tr>`)}</tbody></table></section>` : ''}`);
