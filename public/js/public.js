@@ -94,7 +94,7 @@ page('/register', async () => {
     <label class="check full"><input type="checkbox" name="terms" required><span>أوافق على <a href="/terms" target="_blank">الشروط</a> و<a href="/privacy" target="_blank">سياسة الخصوصية</a></span></label>
     <div class="full">${error}<button class="btn big">إنشاء الحساب</button><p>لديك حساب؟ <a href="/login">سجّل الدخول</a></p></div></form>`, 'خطوة واحدة وتبدأ أول دروسك.') };
 });
-const enter = (user) => { state.user = user; const b = sessionStorage.getItem('back'); sessionStorage.removeItem('back'); return refresh().then(() => { sync(); return go(b || (user.role === 'admin' ? '/admin' : '/app')); }); };
+const enter = (user) => { state.user = user; const b = sessionStorage.getItem('back'); sessionStorage.removeItem('back'); return refresh().then(() => { sync(); return go(b || (user.role === 'student' ? '/app' : '/admin')); }); };
 export async function refresh() {
   const m = await api('/me');
   state.user = m.user; state.unread = m.unread;
@@ -114,7 +114,7 @@ page('/reset/password', async (_, q) => {
   const t = q.get('token');
   return { title: 'استعادة كلمة المرور', body: auth(t ? 'كلمة مرور جديدة' : 'استعادة كلمة المرور', t
     ? html`<form data-form="resetConfirm"><input type="hidden" name="token" value="${t}">${field('كلمة المرور الجديدة', 'password', { type: 'password', ac: 'new-password', ltr: true, min: 8 })}${field('تأكيد كلمة المرور', 'again', { type: 'password', ac: 'new-password', ltr: true, min: 8 })}${error}<button class="btn big">حفظ كلمة المرور</button></form>`
-    : html`<form data-form="resetRequest">${field('البريد الإلكتروني', 'email', { type: 'email', ac: 'email', ltr: true })}${error}<button class="btn big">أرسل رابط الاستعادة</button></form>`, 'الرابط صالح لمدة ساعة ويُستخدم مرة واحدة.') };
+    : html`<form data-form="resetRequest">${field('البريد الإلكتروني', 'email', { type: 'email', ac: 'email', ltr: true })}${error}<button class="btn big">أرسل رابط الاستعادة</button></form>`, t ? 'الرابط يُستخدم مرة واحدة.' : 'الرابط صالح لمدة ساعة ويُستخدم مرة واحدة.') };
 });
 forms.resetRequest = async (d, f) => { await post('/reset/request', d); f.innerHTML = '<p>إن كان البريد مسجلًا لدينا فستصلك رسالة بالرابط خلال دقائق.</p>'; };
 forms.resetConfirm = async (d) => { if (d.password !== d.again) throw new Error('كلمتا المرور غير متطابقتين'); await post('/reset/confirm', d); toast('تم تغيير كلمة المرور. سجّل الدخول بها.'); go('/login'); };

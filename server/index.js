@@ -97,7 +97,7 @@ async function api(req, res, url) {
   const user = token ? get('SELECT u.*,s.expires FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?', sha(token), Date.now()) : null;
   const { role, fn, opt } = hit.r;
   if (role !== 'public' && !user) return send(res, 401, { error: 'سجّل الدخول أولًا' });
-  if (role === 'admin' && user.role !== 'admin') return send(res, 403, { error: 'هذه الصفحة للإدارة فقط' });
+  if ((role === 'admin' && user.role !== 'admin') || (role === 'teacher' && !['admin', 'teacher'].includes(user.role))) return send(res, 403, { error: 'هذه الصفحة للإدارة فقط' });
 
   let body = {}, files = [];
   if (req.method !== 'GET') {
@@ -176,7 +176,8 @@ const server = http.createServer(async (req, res) => {
 run('DELETE FROM sessions WHERE expires<?', Date.now());
 const every = (ms, fn) => setInterval(() => { try { fn(); } catch (e) { console.error(e); } }, ms);
 every(15_000, flush);
-every(60_000, remind);
+const remindAll = () => { try { if (remind()) setTimeout(remindAll, 20); } catch (e) { console.error(e); } };
+setInterval(remindAll, 60_000);
 // إغلاق نظيف: ننهي الطلبات الجارية ونغلق قاعدة البيانات
 for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => {
   const end = () => { try { db.close(); } catch { /* مغلقة */ } process.exit(0); };

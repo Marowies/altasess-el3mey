@@ -32,10 +32,11 @@ export function notify(uid, title, body, url, kind = 'replies') {
   enqueue(uid, kind, { title, body, url, id });
 }
 
-/** تنبيه الإدارة بما ينتظر ردها. بلا اسم الطالب، لأن الإشعار يظهر على شاشة القفل */
-export function notifyAdmins(from, title, text, url) {
+/** تنبيه من عليه الرد: مدرسو المقرر، أو الإدارة لو الأمر إداري أو المقرر بلا مدرس. بلا اسم الطالب، لأن الإشعار يظهر على شاشة القفل */
+export function notifyStaff(from, courseId, title, text, url) {
   if (from.role === 'admin') return;
-  for (const a of all("SELECT id FROM users WHERE role='admin'")) notify(a.id, title, clip(text, 140), url);
+  const teachers = courseId ? all('SELECT user_id id FROM teacher_courses WHERE course_id=?', courseId) : [];
+  for (const x of teachers.length ? teachers : all("SELECT id FROM users WHERE role='admin'")) if (x.id !== from.id) notify(x.id, title, clip(text, 140), url);
 }
 
 async function send(q) {

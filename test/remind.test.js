@@ -37,6 +37,15 @@ test('لا تذكير لمن أكمل درسه أو أوقف التذكير', ()
   for (const l of all('SELECT id FROM lessons')) run('INSERT INTO progress VALUES(?,?,?)', uid, l.id, day());
   remind(utc(15)); assert.equal(queue().length, 0);
 });
+test('عدد كبير: دفعات متتالية، وكل طالب مرة واحدة', () => {
+  reset(); prefs(1, 1, 18, 'Africa/Cairo');
+  for (let i = 0; i < 450; i++) run("INSERT INTO users(first,last,email,pw) VALUES('أ','ب',?,'x')", `bulk${i}@x.test`);
+  run("INSERT INTO notif_prefs SELECT id,1,1,1,1,18,'Africa/Cairo' FROM users WHERE email LIKE 'bulk%'");
+  let calls = 1; while (remind(utc(15))) calls++;
+  assert.equal(calls, 3); assert.ok(get('SELECT COUNT(*) n FROM notif_runs').n >= 451);
+  assert.equal(remind(utc(15)), false);
+  run("DELETE FROM users WHERE email LIKE 'bulk%'");
+});
 test('الاختبارات: فُتح، ينتهي غدًا، آخر يوم، ولا شيء بعد التسليم', () => {
   reset(); const q = (t, o, x) => Number(run("INSERT INTO quizzes(kind,course_id,title,opens,closes) VALUES('exam',?,?,?,?)", c, t, o, x).lastInsertRowid);
   q('جديد', day(), day(5)); q('غدا', day(-3), day(1)); q('اليوم', day(-3), day()); q('بعيد', day(-3), day(4));

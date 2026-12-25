@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { DATA, all, get, run, tx, hashPw, checkPw, nextStudentNo, addQuiz, day } from './db.js';
-import { enqueue, notify, notifyAdmins, prefsOf, pushKey, unreadOf } from './push.js';
+import { DATA, all, get, run, tx, norm, hashPw, checkPw, nextStudentNo, addQuiz, day } from './db.js';
+import { enqueue, notify, notifyStaff, prefsOf, pushKey, unreadOf } from './push.js';
 import { validSub } from './webpush.js';
 
 /* ---------- التحقق من المدخلات ---------- */
@@ -28,7 +28,7 @@ const pass = (v) => (typeof v === 'string' && v.length >= 8 && v.length <= 200 ?
 
 const setting = (k) => get('SELECT v FROM settings WHERE k=?', k)?.v;
 const PROFILE = ['id', 'first', 'last', 'email', 'phone', 'country', 'nationality', 'education', 'division', 'telegram', 'role', 'student_no', 'created'];
-const me = (u) => Object.fromEntries(PROFILE.map((k) => [k, u[k]]));
+const me = (u) => ({ ...Object.fromEntries(PROFILE.map((k) => [k, u[k]])), can_edit: u.role === 'admin' || !!get('SELECT 1 x FROM teacher_courses WHERE user_id=? AND edit=1', u.id) });
 
 const hits = new Map();
 export function limit(key, max, ms = 9e5) {
@@ -46,12 +46,16 @@ function session(c, uid) {
 }
 
 /* ---------- صلاحيات المحتوى ---------- */
-const VIS = "(c.division='all' OR c.division=? OR ?='admin')";
-const vis = (u) => [u.division, u.role];
+const VIS = "(c.division='all' OR c.division=? OR ?='admin' OR c.id IN (SELECT course_id FROM teacher_courses WHERE user_id=?))";
+const vis = (u) => [u.division, u.role, u.id];
+/** هل المقرر تحت مسؤولية هذا الحساب؟ edit: هل يضيف ويعدّل فيه أيضًا؟ */
+const owns = (u, course, edit = false) => u.role === 'admin' || !!get('SELECT 1 x FROM teacher_courses WHERE user_id=? AND course_id=? AND edit>=?', u.id, course, edit ? 1 : 0);
+const mustEdit = (u, course) => owns(u, course, true) || fail(403, 'هذا المقرر ليس ضمن صلاحياتك');
+const OWN = "(?='admin' OR c.id IN (SELECT course_id FROM teacher_courses WHERE user_id=?))";
 const courseFor = (u, id) => get(`SELECT c.* FROM courses c WHERE c.id=? AND ${VIS}`, id, ...vis(u)) || fail(404, 'المقرر غير موجود');
 function lessonFor(u, id) {
   const l = get(`SELECT l.*, c.title course, c.term FROM lessons l JOIN courses c ON c.id=l.course_id WHERE l.id=? AND ${VIS}`, id, ...vis(u)) || fail(404, 'الدرس غير موجود');
-  if (l.date > day() && u.role !== 'admin') fail(403, `هذا الدرس يُفتح يوم ${l.date}`);
+  if (l.date > day() && !owns(u, l.course_id)) fail(403, `هذا الدرس يُفتح يوم ${l.date}`);
   return l;
 }
 const lessonsOf = (u, extra = '', ...a) => all(`SELECT l.id,l.course_id,l.pos,l.title,l.date,l.teacher,c.title course,c.term,c.kind,(p.lesson_id IS NOT NULL) done
@@ -205,7 +209,52 @@ function zone(v) { try { return typeof v === 'string' && v && v.length < 60 ? ne
 const savePrefs = (uid, p) => run(`INSERT INTO notif_prefs VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
   daily=excluded.daily,exams=excluded.exams,replies=excluded.replies,news=excluded.news,hour=excluded.hour,tz=excluded.tz`, uid, p.daily, p.exams, p.replies, p.news, p.hour, p.tz);
 
-const P = 'public', S = 'user', A = 'admin';
+/* ---------- حسابات المدرسين ---------- */
+const siteUrl = () => process.env.BASE_URL?.replace(/\/$/, '') || `http://localhost:${process.env.PORT || 4310}`;
+function resetLink(c, uid, ms) {
+  const t = randomBytes(32).toString('base64url');
+  run('INSERT INTO resets VALUES(?,?,?)', c.sha(t), uid, Date.now() + ms);
+  return `${siteUrl()}/reset/password?token=${t}`;
+}
+const teacherOf = (id) => get("SELECT * FROM users WHERE id=? AND role='teacher'", id) || fail(404, 'المدرس غير موجود');
+function invite(c, u) {
+  run('DELETE FROM resets WHERE user_id=?', u.id); // الرابط الأخير فقط يعمل
+  const link = resetLink(c, u.id, 7 * 864e5);
+  c.mail(u.email, 'حسابك كمدرس', `اختر كلمة المرور من هذا الرابط خلال 7 أيام: ${link}`);
+  return { id: u.id, link };
+}
+function assign(uid, body) {
+  const ids = [...new Set((Array.isArray(body.courses) ? body.courses : []).map(Number))];
+  if (!ids.length) fail(400, 'اختر مقررًا واحدًا على الأقل');
+  for (const id of ids) if (!get('SELECT 1 x FROM courses WHERE id=?', Number.isInteger(id) ? id : 0)) fail(400, 'أحد المقررات غير موجود');
+  run('DELETE FROM teacher_courses WHERE user_id=?', uid);
+  for (const id of ids) run('INSERT INTO teacher_courses VALUES(?,?,?)', uid, id, body.edit ? 1 : 0);
+}
+
+/* ---------- قائمة الطلاب ---------- */
+const PER_PAGE = 50;
+const LAST = '(SELECT MAX(done_on) FROM progress p WHERE p.user_id=u.id)';
+const ORDER = { new: 'u.id DESC', name: 'norm(u.first||\' \'||u.last),u.id', active: `${LAST} DESC NULLS LAST,u.id DESC`, idle: `${LAST} ASC NULLS FIRST,u.id` };
+function students(q) {
+  const w = ["u.role='student'"], a = [];
+  // كل كلمة لازم تظهر في الاسم أو البريد أو الرقم أو الهاتف، بأي ترتيب
+  for (const word of norm(opt(q.q, 100)).split(' ').filter(Boolean)) { w.push("instr(norm(u.first||' '||u.last||' '||u.email||' '||COALESCE(u.student_no,'')||' '||u.phone),?)>0"); a.push(word); }
+  if (['men', 'women'].includes(q.division)) { w.push('u.division=?'); a.push(q.division); }
+  if (q.active === 'week') { w.push(`${LAST}>=?`); a.push(day(-7)); }
+  if (q.active === 'idle') { w.push(`${LAST}<?`); a.push(day(-14)); }
+  if (q.active === 'never') w.push(`${LAST} IS NULL`);
+  const where = w.join(' AND '), total = get(`SELECT COUNT(*) n FROM users u WHERE ${where}`, ...a).n;
+  const pages = Math.max(1, Math.ceil(total / PER_PAGE)), page = Math.min(pages, Math.max(1, Math.trunc(Number(q.page)) || 1));
+  const order = Object.hasOwn(ORDER, q.sort ?? '') ? ORDER[q.sort] : ORDER.new;
+  // الأرقام تُحسب لصفوف الصفحة وحدها
+  const rows = all(`SELECT u.id,u.first,u.last,u.email,u.student_no,u.division,u.country,u.created,
+      (SELECT COUNT(*) FROM progress p WHERE p.user_id=u.id) done,${LAST} last_on,
+      (SELECT ROUND(AVG(100.0*a.score/a.total)) FROM attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE a.user_id=u.id AND q.kind='exam' AND a.submitted IS NOT NULL) avg
+    FROM (SELECT u.id,ROW_NUMBER() OVER (ORDER BY ${order}) rn FROM users u WHERE ${where} ORDER BY rn LIMIT ${PER_PAGE} OFFSET ?) x JOIN users u ON u.id=x.id ORDER BY x.rn`, ...a, (page - 1) * PER_PAGE);
+  return { rows, total, page, pages };
+}
+
+const P = 'public', S = 'user', T = 'teacher', A = 'admin';
 
 export const routes = [
   /* ================= عام ================= */
@@ -251,9 +300,7 @@ export const routes = [
     limit('reset' + c.ip, 5);
     const u = get('SELECT id FROM users WHERE email=?', e);
     if (u) {
-      const t = randomBytes(32).toString('base64url');
-      run('INSERT INTO resets VALUES(?,?,?)', c.sha(t), u.id, Date.now() + 36e5);
-      c.mail(e, 'استعادة كلمة المرور', `افتح الرابط خلال ساعة: ${process.env.BASE_URL || `http://localhost:${process.env.PORT || 4310}`}/reset/password?token=${t}`);
+      c.mail(e, 'استعادة كلمة المرور', `افتح الرابط خلال ساعة: ${resetLink(c, u.id, 36e5)}`);
     }
     return {}; // نفس الرد دائمًا حتى لا نكشف البريد المسجل
   }],
@@ -336,12 +383,12 @@ export const routes = [
     const f = randomBytes(16).toString('hex');
     writeFileSync(join(DATA, 'uploads', f), body);
     run('INSERT INTO recitations(user_id,lesson_id,file,mime) VALUES(?,?,?,?)', user.id, l.id, f, mime);
-    notifyAdmins(user, 'تسميع جديد ينتظر ملاحظاتك', `${l.course}: ${l.title}`, '/admin/inbox?tab=recitations');
+    notifyStaff(user, l.course_id, 'تسميع جديد ينتظر ملاحظاتك', `${l.course}: ${l.title}`, '/admin/inbox?tab=recitations');
     return {};
   }, { raw: true }],
   ['GET', '/api/recitations/:id/audio', S, ({ user, params, file }) => {
-    const r = get('SELECT * FROM recitations WHERE id=?', params.id);
-    if (!r || (r.user_id !== user.id && user.role !== 'admin')) fail(404, 'غير موجود');
+    const r = get('SELECT r.*,l.course_id FROM recitations r JOIN lessons l ON l.id=r.lesson_id WHERE r.id=?', params.id);
+    if (!r || (r.user_id !== user.id && !owns(user, r.course_id))) fail(404, 'غير موجود');
     file(join(DATA, 'uploads', r.file), r.mime, { 'Cache-Control': 'private, no-store' });
   }],
   ['DELETE', '/api/recitations/:id', S, ({ user, params }) => {
@@ -366,7 +413,7 @@ export const routes = [
     const l = lessonFor(c.user, c.params.id), text = str(c.body.text, 'السؤال', 5, 2000);
     return saveWithFiles(c, 'question', 'q', null, () => {
       const id = Number(run('INSERT INTO questions(user_id,lesson_id,text,anon) VALUES(?,?,?,?)', c.user.id, l.id, text, c.body.anon ? 1 : 0).lastInsertRowid);
-      notifyAdmins(c.user, `سؤال جديد: ${l.course}`, text, '/admin/inbox');
+      notifyStaff(c.user, l.course_id, `سؤال جديد: ${l.course}`, text, '/admin/inbox');
       return id;
     });
   }, { form: true }],
@@ -448,7 +495,7 @@ export const routes = [
     const text = str(body.text, 'الرسالة', 5, 3000);
     return saveWithFiles(c, 'ticket', 'q', null, () => {
       const id = Number(run('INSERT INTO tickets(user_id,kind,quiz_id,text) VALUES(?,?,?,?)', user.id, kind, quiz, text).lastInsertRowid);
-      notifyAdmins(user, kind === 'exam' ? 'شكوى على اختبار' : 'رسالة جديدة للإدارة', text, '/admin/inbox?tab=tickets');
+      notifyStaff(user, null, kind === 'exam' ? 'شكوى على اختبار' : 'رسالة جديدة للإدارة', text, '/admin/inbox?tab=tickets');
       return id;
     });
   }, { form: true }],
@@ -518,7 +565,7 @@ export const routes = [
   ['POST', '/api/me/division', S, ({ user, body }) => {
     const to = oneOf(body.division, ['men', 'women'], 'الشعبة') === 'men' ? 'الرجال' : 'النساء';
     run("INSERT INTO tickets(user_id,kind,text) VALUES(?,'general',?)", user.id, `طلب تغيير الشعبة إلى: ${to}. السبب: ${str(body.reason, 'السبب', 3, 500)}`);
-    notifyAdmins(user, 'طلب تغيير شعبة', `إلى شعبة ${to}`, '/admin/inbox?tab=tickets');
+    notifyStaff(user, null, 'طلب تغيير شعبة', `إلى شعبة ${to}`, '/admin/inbox?tab=tickets');
     return {};
   }],
 
@@ -538,10 +585,31 @@ export const routes = [
     for (const [k, x] of Object.entries(v)) run('INSERT INTO settings VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, x);
     return {};
   }],
-  ['GET', '/api/admin/students', A, () => all(`SELECT u.id,u.first,u.last,u.email,u.student_no,u.division,u.country,u.created,
-      (SELECT COUNT(*) FROM progress p WHERE p.user_id=u.id) done,(SELECT MAX(done_on) FROM progress p WHERE p.user_id=u.id) last_on,
-      (SELECT ROUND(AVG(100.0*a.score/a.total)) FROM attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE a.user_id=u.id AND q.kind='exam' AND a.submitted IS NOT NULL) avg
-    FROM users u WHERE u.role='student' ORDER BY u.id DESC LIMIT 1000`)],
+  ['GET', '/api/admin/students', A, ({ query }) => students(query)],
+  ['GET', '/api/admin/teachers', A, () => all("SELECT id,first,last,email FROM users WHERE role='teacher' ORDER BY first,last").map((t) => {
+    const courses = all('SELECT c.id,c.title,tc.edit FROM teacher_courses tc JOIN courses c ON c.id=tc.course_id WHERE tc.user_id=? ORDER BY c.term,c.id', t.id);
+    return { ...t, courses, edit: courses.some((x) => x.edit), pending: !!get('SELECT 1 x FROM resets WHERE user_id=? AND expires>?', t.id, Date.now()) };
+  })],
+  ['POST', '/api/admin/teachers', A, (c) => {
+    const e = email(c.body.email), first = str(c.body.first, 'الاسم الأول', 2, 50), last = str(c.body.last, 'الاسم الأخير', 2, 50);
+    if (get('SELECT 1 x FROM users WHERE email=?', e)) fail(409, 'هذا البريد مسجل بحساب آخر. استخدم بريدًا مختلفًا للمدرس.');
+    // كلمة مرور عشوائية لا يعرفها أحد، والمدرس يختار كلمته من الرابط
+    return tx(() => {
+      const id = Number(run("INSERT INTO users(first,last,email,role,pw) VALUES(?,?,?,'teacher',?)", first, last, e, hashPw(randomBytes(24).toString('hex'))).lastInsertRowid);
+      assign(id, c.body);
+      return invite(c, { id, email: e });
+    });
+  }],
+  ['PUT', '/api/admin/teachers/:id', A, ({ params, body }) => { const t = teacherOf(params.id); tx(() => assign(t.id, body)); return {}; }],
+  ['POST', '/api/admin/teachers/:id/link', A, (c) => invite(c, teacherOf(c.params.id))],
+  ['DELETE', '/api/admin/teachers/:id', A, ({ params }) => {
+    const { id } = teacherOf(params.id);
+    const files = all('SELECT file FROM recitations WHERE user_id=? UNION ALL SELECT a.file FROM attachments a JOIN questions q ON q.id=a.question_id WHERE q.user_id=? UNION ALL SELECT f.file FROM ticket_files f JOIN tickets t ON t.id=f.ticket_id WHERE t.user_id=?', id, id, id);
+    run('DELETE FROM users WHERE id=?', id);
+    unlink(files);
+    return {};
+  }],
+  ['GET', '/api/admin/courses', T, ({ user }) => all('SELECT id,title,term FROM courses ORDER BY term,id').filter((c) => owns(user, c.id, true))],
   ['PUT', '/api/admin/students/:id/division', A, ({ params, body }) => {
     const r = run("UPDATE users SET division=? WHERE id=? AND role='student'", oneOf(body.division, ['men', 'women'], 'الشعبة'), params.id);
     if (!r.changes) fail(404, 'الطالب غير موجود');
@@ -552,9 +620,11 @@ export const routes = [
     id: Number(run('INSERT INTO courses(title,term,kind,division,description) VALUES(?,?,?,?,?)', str(body.title, 'اسم المقرر'), oneOf(Number(body.term), [1, 2, 3, 4], 'الفصل'),
       oneOf(body.kind, ['main', 'extra'], 'النوع'), oneOf(body.division, ['all', 'men', 'women'], 'الشعبة'), opt(body.description, 2000)).lastInsertRowid),
   })],
-  ['GET', '/api/admin/lessons/:id', A, ({ params }) => get('SELECT * FROM lessons WHERE id=?', params.id) || fail(404, 'غير موجود')],
-  ['POST', '/api/admin/lessons', A, ({ body: b }) => {
-    const c = get('SELECT id FROM courses WHERE id=?', Number(b.course_id) || 0) || fail(400, 'اختر المقرر');
+  ['GET', '/api/admin/lessons/:id', T, ({ user, params }) => { const l = get('SELECT * FROM lessons WHERE id=?', params.id) || fail(404, 'غير موجود'); mustEdit(user, l.course_id); return l; }],
+  ['POST', '/api/admin/lessons', T, ({ user, body: b }) => {
+    // عند التعديل: الصلاحية على مقرر الدرس نفسه، لا على المقرر المكتوب في الطلب
+    const c = (b.id ? get('SELECT course_id id FROM lessons WHERE id=?', Number(b.id) || 0) || fail(404, 'الدرس غير موجود') : get('SELECT id FROM courses WHERE id=?', Number(b.course_id) || 0)) || fail(400, 'اختر المقرر');
+    mustEdit(user, c.id);
     const v = [str(b.title, 'عنوان الدرس'), date(b.date, 'تاريخ الدرس'), opt(b.teacher), link(b.video, 'رابط الفيديو'), opt(b.teacher2), link(b.video2, 'رابط الشرح الثاني'), link(b.pdf, 'رابط الكتاب'), opt(b.summary, 10000), b.recite ? 1 : 0];
     if (b.id) run('UPDATE lessons SET title=?,date=?,teacher=?,video=?,teacher2=?,video2=?,pdf=?,summary=?,recite=? WHERE id=?', ...v, Number(b.id));
     else run(`INSERT INTO lessons(title,date,teacher,video,teacher2,video2,pdf,summary,recite,course_id,pos)
@@ -567,25 +637,28 @@ export const routes = [
     unlink(files);
     return {};
   }],
-  ['POST', '/api/admin/files', A, ({ user, body }) => {
+  ['POST', '/api/admin/files', T, ({ user, body }) => {
     const c = courseFor(user, Number(body.course_id) || 0);
+    mustEdit(user, c.id);
     run('INSERT INTO files(course_id,title,url) VALUES(?,?,?)', c.id, str(body.title, 'اسم الملف'), link(str(body.url, 'الرابط', 1, 1000), 'الرابط'));
     return {};
   }],
-  ['POST', '/api/admin/quizzes', A, ({ user, body: b }) => {
+  ['POST', '/api/admin/quizzes', T, ({ user, body: b }) => {
     const c = courseFor(user, Number(b.course_id) || 0), kind = oneOf(b.kind, ['exam', 'exercise'], 'النوع');
+    mustEdit(user, c.id);
     const opens = b.opens ? date(b.opens, 'موعد الفتح') : null, closes = b.closes ? date(b.closes, 'موعد الإغلاق') : null;
     if (opens && closes && closes < opens) fail(400, 'موعد الإغلاق قبل موعد الفتح');
     const lesson = b.lesson_id ? get('SELECT id FROM lessons WHERE id=? AND course_id=?', Number(b.lesson_id), c.id)?.id || fail(400, 'الدرس لا يتبع هذا المقرر') : null;
     const minutes = Math.min(300, Math.max(0, Math.trunc(Number(b.minutes)) || 0));
     return { id: addQuiz({ kind, course_id: c.id, lesson_id: lesson, title: str(b.title, 'العنوان'), minutes, opens, closes }, opt(b.questions, 100000)) };
   }],
-  ['GET', '/api/admin/inbox', A, ({ user }) => ({
-    questions: questions(user),
-    tickets: all("SELECT t.*,u.first||' '||u.last author,u.student_no,q.title quiz FROM tickets t JOIN users u ON u.id=t.user_id LEFT JOIN quizzes q ON q.id=t.quiz_id ORDER BY t.reply IS NOT NULL,t.id DESC LIMIT 200").map((t) => ({ ...t, ...filesOf('ticket', t.id) })),
-    recitations: all("SELECT r.id,r.feedback,r.created,u.first||' '||u.last author,l.title lesson,c.title course FROM recitations r JOIN users u ON u.id=r.user_id JOIN lessons l ON l.id=r.lesson_id JOIN courses c ON c.id=l.course_id ORDER BY r.feedback<>'',r.id DESC LIMIT 200"),
+  ['GET', '/api/admin/inbox', T, ({ user }) => ({
+    // ما ينتظر الرد أولًا، حتى لا يختفي سؤال قديم وراء أسئلة أحدث مُجابة
+    questions: ['IS NULL', 'IS NOT NULL'].flatMap((s) => questions(user, `AND q.answer ${s} AND ${OWN}`, user.role, user.id)),
+    tickets: user.role !== 'admin' ? [] : all("SELECT t.*,u.first||' '||u.last author,u.student_no,q.title quiz FROM tickets t JOIN users u ON u.id=t.user_id LEFT JOIN quizzes q ON q.id=t.quiz_id ORDER BY t.reply IS NOT NULL,t.id DESC LIMIT 200").map((t) => ({ ...t, ...filesOf('ticket', t.id) })),
+    recitations: all("SELECT r.id,r.feedback,r.created,u.first||' '||u.last author,l.title lesson,c.title course FROM recitations r JOIN users u ON u.id=r.user_id JOIN lessons l ON l.id=r.lesson_id JOIN courses c ON c.id=l.course_id WHERE " + OWN + " ORDER BY r.feedback<>'',r.id DESC LIMIT 200", user.role, user.id),
   })],
-  ['POST', '/api/admin/reply/:type/:id', A, (c) => {
+  ['POST', '/api/admin/reply/:type/:id', T, (c) => {
     const text = str(c.body.text, 'الرد', 2, 5000), { type, id } = c.params;
     const spec = {
       question: ['questions', 'answer=?,answered_at=CURRENT_TIMESTAMP', 'تمت الإجابة عن سؤالك', () => `/app/questions/${id}`],
@@ -593,6 +666,7 @@ export const routes = [
       recitation: ['recitations', 'feedback=?', 'ملاحظات على تسميعك', (r) => `/app/lessons/${r.lesson_id}`],
     }[type] || fail(404, 'غير موجود');
     const row = get(`SELECT * FROM ${spec[0]} WHERE id=?`, id) || fail(404, 'غير موجود');
+    if (type === 'ticket' ? c.user.role !== 'admin' : !owns(c.user, get('SELECT course_id id FROM lessons WHERE id=?', row.lesson_id).id)) fail(403, 'هذا الرد ليس ضمن صلاحياتك');
     const save = () => {
       run(`UPDATE ${spec[0]} SET ${spec[1]} WHERE id=?`, text, id);
       notify(row.user_id, spec[2], text.slice(0, 140), spec[3](row));

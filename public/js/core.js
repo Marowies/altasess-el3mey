@@ -5,6 +5,7 @@ const part = (v) => (v == null || v === false || v === true ? '' : v instanceof 
 /** كل قيمة تدخل القالب تُعقَّم تلقائيًا ضد XSS */
 export const html = (s, ...v) => new Raw(s.reduce((a, x, i) => a + part(v[i - 1]) + x));
 
+export const isStaff = () => ['admin', 'teacher'].includes(state.user?.role);
 export const state = { user: null, unread: 0, registration_open: false, plan: [] };
 
 const VERSION = document.querySelector('meta[name=version]')?.content;
@@ -94,7 +95,7 @@ export async function render({ keep } = {}) {
     return;
   }
   if (r?.role && !state.user) { sessionStorage.setItem('back', location.pathname + location.search); return go('/login', true); }
-  if (r?.role === 'admin' && state.user.role !== 'admin') return go('/app', true);
+  if ((r?.role === 'admin' && state.user.role !== 'admin') || (r?.role === 'teacher' && !isStaff())) return go('/app', true);
   document.documentElement.classList.add('loading');
   let v;
   try {
@@ -108,6 +109,7 @@ export async function render({ keep } = {}) {
   if (!v) return;
   document.title = `${v.title} - برنامج التأسيس العلمي`;
   const app = document.getElementById('app'), live = swap(app, String(layout(v.body, path, v)), keep);
+  app.querySelectorAll('.tabs [aria-current]').forEach((t) => t.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }));
   if (!live) { cleanup?.(); cleanup = null; }
   if (keep) scrollTo(0, y);
   else if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
@@ -150,6 +152,7 @@ document.addEventListener('change', (e) => {
   if (!s) return;
   const q = new URLSearchParams(location.search);
   if (s.value) q.set(s.dataset.param, s.value); else q.delete(s.dataset.param);
+  q.delete('page'); // تصفية جديدة تبدأ من أول صفحة
   history.replaceState(null, '', '?' + q); render({ keep: true });
 });
 

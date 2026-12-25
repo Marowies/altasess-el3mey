@@ -13,7 +13,7 @@ const SOCIAL = [['تليجرام', 'https://t.me/alt2sees'], ['يوتيوب', 'h
 
 setLayout((body, path, v) => {
   const u = state.user, inApp = u && /^\/(app|admin)/.test(path);
-  const nav = inApp ? [...STUDENT, ...(u.role === 'admin' ? [['/admin', 'الإدارة']] : [])] : PUBLIC;
+  const nav = inApp ? [...STUDENT, ...(u.role === 'admin' ? [['/admin', 'الإدارة']] : u.role === 'teacher' ? [['/admin', 'التدريس']] : [])] : PUBLIC;
   const on = (h) => (h === '/app' || h === '/' ? path === h : !h.includes('#') && path.startsWith(h));
   return html`<a class="skip" href="#main">تجاوز إلى المحتوى</a>
   <header class="top"><div class="wrap">

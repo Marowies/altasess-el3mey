@@ -1,5 +1,5 @@
 /* التثبيت والإشعارات من جهة المتصفح */
-import { html, api, post, put, actions, forms, state, go, render, toast, dialog, field, check, error, icon } from './core.js';
+import { isStaff, html, api, post, put, actions, forms, state, go, render, toast, dialog, field, check, error, icon } from './core.js';
 
 const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -65,11 +65,11 @@ actions.iosHelp = () => dialog(html`<form method="dialog"><h2>ثبّت التط�
 export async function pushCard() {
   const s = await status();
   if (!['off', 'install'].includes(s) || Date.now() - Number(localStorage.getItem(later)) < 14 * 864e5) return '';
-  return html`<section class="card pushcard">${icon('bell')}<div class="grow">${state.user.role === 'admin' ? html`<h2>اعرف فور وصول سؤال</h2><p>تنبيه بأسئلة الطلاب ورسائلهم وتسميعاتهم التي تنتظر ردك.</p>` : html`<h2>لا يفوتك درس</h2><p>تذكير بدرس اليوم ومواعيد الاختبارات، وتنبيه حين يرد عليك المدرس.</p>`}</div><div class="row">${s === 'off' ? html`<button class="btn" data-act="pushOn">فعّل الإشعارات</button>` : html`<button class="btn" data-act="iosHelp">ثبّت التطبيق</button>`}<button class="link" data-act="pushLater">ليس الآن</button></div></section>`;
+  return html`<section class="card pushcard">${icon('bell')}<div class="grow">${isStaff() ? html`<h2>اعرف فور وصول سؤال</h2><p>${state.user.role === 'admin' ? 'تنبيه برسائل الطلاب، وبالأسئلة والتسميعات في المقررات التي ليس لها مدرس.' : 'تنبيه بأسئلة الطلاب وتسميعاتهم في مقرراتك.'}</p>` : html`<h2>لا يفوتك درس</h2><p>تذكير بدرس اليوم ومواعيد الاختبارات، وتنبيه حين يرد عليك المدرس.</p>`}</div><div class="row">${s === 'off' ? html`<button class="btn" data-act="pushOn">فعّل الإشعارات</button>` : html`<button class="btn" data-act="iosHelp">ثبّت التطبيق</button>`}<button class="link" data-act="pushLater">ليس الآن</button></div></section>`;
 }
 const hourName = (h) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', hour12: true }).format(new Date(2026, 0, 1, h));
 export async function alertsTab() {
-  const [s, d] = await Promise.all([status(), api('/push')]), p = d.prefs, others = d.devices - (s === 'on' ? 1 : 0), admin = state.user.role === 'admin';
+  const [s, d] = await Promise.all([status(), api('/push')]), p = d.prefs, others = d.devices - (s === 'on' ? 1 : 0), admin = isStaff();
   const device = {
     on: html`<p><span class="tag ok">مفعّلة على هذا الجهاز</span></p><div class="row"><button class="btn ghost" data-act="pushTest">جرّب إشعارًا</button><button class="link bad" data-act="pushOff">أوقفها على هذا الجهاز</button></div>`,
     off: html`<p>الإشعارات متوقفة على هذا الجهاز.</p><button class="btn" data-act="pushOn">فعّل الإشعارات</button>`,
@@ -78,7 +78,7 @@ export async function alertsTab() {
     none: html`<p>هذا المتصفح لا يدعم الإشعارات. لو فتحت الرابط من داخل تليجرام أو فيسبوك، افتحه في متصفح الجهاز. أو جرّب أحدث إصدار من Chrome أو Edge أو Firefox أو Safari.</p>`,
   }[s];
   return html`<div class="two"><section class="card"><h2>هذا الجهاز</h2>${device}${others > 0 ? html`<p><small>مفعّلة أيضًا على أجهزة أخرى: ${others}</small></p>` : ''}<p class="installrow"><button class="btn ghost" data-act="install" data-install hidden>ثبّت التطبيق على الجهاز</button></p></section>
-    <form class="card" data-form="alerts"><h2>ما الذي يصلك؟</h2>${admin ? html`${['daily', 'exams'].map((k) => (p[k] ? html`<input type="hidden" name="${k}" value="on">` : ''))}<input type="hidden" name="hour" value="${p.hour}">` : html`${check('تذكير بدرس اليوم إن لم أكمله', 'daily', p.daily)}${check('مواعيد الاختبارات', 'exams', p.exams)}`}${check(admin ? 'أسئلة الطلاب ورسائلهم وتسميعاتهم' : 'ردود المدرسين والإدارة', 'replies', p.replies)}${check('إعلانات البرنامج', 'news', p.news)}
+    <form class="card" data-form="alerts"><h2>ما الذي يصلك؟</h2>${admin ? html`${['daily', 'exams'].map((k) => (p[k] ? html`<input type="hidden" name="${k}" value="on">` : ''))}<input type="hidden" name="hour" value="${p.hour}">` : html`${check('تذكير بدرس اليوم إن لم أكمله', 'daily', p.daily)}${check('مواعيد الاختبارات', 'exams', p.exams)}`}${check(admin ? 'ما ينتظر ردي من الطلاب' : 'ردود المدرسين والإدارة', 'replies', p.replies)}${check('إعلانات البرنامج', 'news', p.news)}
       ${admin ? '' : field('ساعة التذكير اليومي', 'hour', { options: Array.from({ length: 19 }, (_, i) => [i + 5, hourName(i + 5)]), value: p.hour, hint: 'بتوقيت جهازك. الردود والإعلانات تصل فور صدورها.' })}${error}<button class="btn">احفظ</button></form></div>`;
 }
 

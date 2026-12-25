@@ -74,8 +74,26 @@ CREATE TABLE IF NOT EXISTS push_queue(
 CREATE INDEX IF NOT EXISTS push_queue_s ON push_queue(sub_id);
 CREATE TABLE IF NOT EXISTS notif_prefs(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, daily INTEGER NOT NULL, exams INTEGER NOT NULL, replies INTEGER NOT NULL, news INTEGER NOT NULL, hour INTEGER NOT NULL, tz TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS notif_runs(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, on_date TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS teacher_courses(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, edit INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, course_id));
+CREATE INDEX IF NOT EXISTS teacher_courses_c ON teacher_courses(course_id);
+CREATE INDEX IF NOT EXISTS users_role ON users(role);
+CREATE INDEX IF NOT EXISTS progress_d ON progress(user_id, done_on);
+CREATE INDEX IF NOT EXISTS lessons_c ON lessons(course_id);
+CREATE INDEX IF NOT EXISTS lessons_d ON lessons(date);
+CREATE INDEX IF NOT EXISTS attempts_u ON attempts(user_id, quiz_id);
+CREATE INDEX IF NOT EXISTS questions_u ON questions(user_id);
+CREATE INDEX IF NOT EXISTS questions_l ON questions(lesson_id);
+CREATE INDEX IF NOT EXISTS recitations_l ON recitations(lesson_id, user_id);
+CREATE INDEX IF NOT EXISTS tickets_u ON tickets(user_id);
+CREATE INDEX IF NOT EXISTS notes_u ON notes(user_id, lesson_id);
+CREATE INDEX IF NOT EXISTS notifs_u ON notifs(user_id);
+CREATE INDEX IF NOT EXISTS sessions_u ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS pledges(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, students INTEGER NOT NULL, gift_to TEXT DEFAULT '', created TEXT DEFAULT CURRENT_TIMESTAMP);
 `);
+
+/** توحيد الكتابة للبحث: أحمد = احمد، فاطمة = فاطمه، وبلا تشكيل */
+export const norm = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').trim();
+db.function('norm', { deterministic: true }, norm);
 
 const cache = new Map();
 const st = (sql) => cache.get(sql) || cache.set(sql, db.prepare(sql)).get(sql);
